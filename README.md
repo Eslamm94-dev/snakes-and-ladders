@@ -17,6 +17,36 @@ if the roll is too big, you stay where you are. First to 100 wins.
 While playing: tap an emoji or a shout to throw it across everyone's screen, or open 💬 to chat.
 On the victory screen the host can press **Rematch** (start again now) or **Play again** (back to the lobby).
 
+## Chaos mode
+
+On by default. The host can switch it off in the lobby for a classic game.
+
+| Square | What it does |
+|---|---|
+| 🍀 6, 48 | Lucky: forward 3 |
+| 🌧️ 17 | Unlucky: back 3 |
+| ⏪ 60 | Reverse trap: back 5 |
+| 🎲 20, 76 | Bonus roll |
+| ❓ 10, 37, 80 | Mystery: a random event |
+| 🛡️ 28, 71 | Shield: blocks the next bad thing, snakes included |
+| 🍯 40 | Sticky trap: miss your next turn |
+| 🕳️ 55 | Teleport trap: a random lower square |
+| 🐍 96 | Snake trap: a surprise snake |
+| ⛓️ 51 | Jail: roll a 6 to leave; the third try always frees you |
+| 🔀 26 | Swap places with a random opponent |
+| ⭐ 98 | Golden die: roll again for 4, 5 or 6 |
+| 🌀 8 → 30, 57 → 78, 91 → 68 | Teleporters (the last one goes backwards) |
+
+**Random events** can also strike after an ordinary move: Lucky Day, Bad Luck, Double Trouble, Swap Positions,
+Everyone Moves, Snake Attack, Ladder Surprise, Reverse Order, Freeze and Golden Dice.
+
+Two rules keep it fair: a bonus move can drop you onto a snake or ladder but never sets off another special square,
+and only your own dice can reach 100.
+
+The host's browser decides everything, so all screens see the same result. To change how often events happen,
+edit `CHAOS` in `js/config.js`: `EVENT_CHANCE` (0 to 1), `EVENT_COOLDOWN` (moves between events) and `WEIGHTS`
+(how likely each event is; 0 removes it). Only the host's copy counts, which matters if you run your own version.
+
 ## Put it online with GitHub Pages (free)
 
 Do this on a computer, because uploading folders from a phone is difficult.
@@ -100,6 +130,9 @@ Phone and tablet tests used emulated screen sizes and touch.
 | Winner announcement, rematch request, rematch | Tested |
 | Guest reload keeps the seat; dropped guest's turn is skipped | Tested |
 | Host leaves, or host freezes | Tested |
+| Chaos: every special square, teleporter and random event, with the same result on four screens | Tested |
+| Chaos: freeze choice by host and by guest, and the automatic choice if nobody picks | Tested |
+| Chaos: a full four-player game to the winner, then rematch | Tested |
 | Sound settings saved; audio starts after a tap | Tested (not listened to by a person) |
 | Screen sizes 320×568, 390×740, 844×390, 768×1024, desktop | Tested (emulated) |
 | Public PeerJS cloud server | **Not tested** |
@@ -118,6 +151,7 @@ Run the rule tests with `node tests/game.test.js` (Node is only needed for this)
 * Guests trust the host. A host who edits the code could cheat, so play with friends.
 * Anyone who has the room code can join while the room is in the lobby. There is no kick button.
 * Closing a guest's tab and opening a new one during a game does not restore the seat (reloading does).
+* Updating a published copy: everyone should reload, because old and new versions cannot play together.
 * Very strict networks need your own TURN server.
 
 ## Files
@@ -127,6 +161,7 @@ index.html           screens
 css/style.css        look and animations
 js/config.js         signaling, STUN and TURN settings
 js/game.js           rules (no screen, no network)
+js/chaos.js          names, icons and funny lines for chaos mode
 js/multiplayer.js    host and guest connections
 js/board.js          board, snakes, ladders, movement
 js/players.js        the eight characters

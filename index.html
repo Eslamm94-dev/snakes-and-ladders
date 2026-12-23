@@ -7,7 +7,7 @@
   <meta name="description" content="Online Snakes and Ladders party game for 2 to 4 friends. No accounts, no downloads.">
   <title>Snakes &amp; Ladders Party | السلم والثعبان</title>
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/style.css?v=2">
 </head>
 <body data-screen="home">
   <div class="awning" aria-hidden="true"></div>
@@ -54,6 +54,7 @@
           <button id="btn-share" type="button" class="btn grape">Share</button>
         </div>
         <ul id="lobby-players" class="seats"></ul>
+        <label class="chaos-switch"><input type="checkbox" id="chaos" checked> <span><b>Chaos mode 🎲</b><small>Special tiles, traps, portals and random events. The host chooses.</small></span></label>
         <div class="waiting" aria-hidden="true"><i>🎲</i><i>🐍</i><i>🪜</i></div>
         <p id="lobby-hint" class="hint" role="status"></p>
         <div class="row">
@@ -74,12 +75,14 @@
         <span class="pill">Room <b class="room-code">-----</b></span>
         <span class="conn" data-kind="online">Connected</span>
         <span class="spacer"></span>
+        <button type="button" class="icon" data-open="help" aria-label="How to play and tile guide">❓</button>
         <button type="button" class="icon" data-chat aria-label="Open chat">💬<b class="unread" hidden></b></button>
         <button type="button" class="icon" data-open="settings" aria-label="Sound settings">🔊</button>
         <button type="button" class="icon" data-leave aria-label="Leave room">🚪</button>
       </header>
       <div id="hud" class="hud"></div>
       <div id="board" class="board-wrap"></div>
+      <div id="pick" class="pick-panel" hidden><b>🧊 Freeze who?</b><div id="pick-list" class="row"></div></div>
       <div id="controls" class="controls">
         <button id="die" type="button" class="die" aria-label="Roll the dice" disabled><span id="cube" class="cube"></span></button>
         <p id="turn-text" aria-live="polite"></p>
@@ -152,24 +155,29 @@
       <li>You need the exact number to land on 100. Too big and you stay put.</li>
       <li>First to 100 wins. Use emojis and chat to be unbearable about it.</li>
     </ol>
+    <h3>Chaos mode</h3>
+    <p>Random events strike now and then. A bonus move can drop you onto a snake or ladder, but never sets off another tile. Only your own dice can reach 100. Tap a tile on the board to see what it does.</p>
+    <ul id="help-tiles" class="help-tiles"></ul>
     <p>The host’s browser runs the game, so the host should keep this page open.</p>
     <button type="button" class="btn sun" data-close>Got it</button>
   </dialog>
 
+  <div id="announce" role="status" hidden></div>
   <div id="fx" aria-hidden="true"></div>
   <div id="toasts" role="status"></div>
   <noscript><p class="banner">This game needs JavaScript.</p></noscript>
 
   <script src="js/vendor/peerjs.min.js"></script>
-  <script src="js/config.js"></script>
-  <script src="js/game.js"></script>
-  <script src="js/audio.js"></script>
-  <script src="js/players.js"></script>
-  <script src="js/board.js"></script>
-  <script src="js/reactions.js"></script>
-  <script src="js/chat.js"></script>
-  <script src="js/multiplayer.js"></script>
-  <script src="js/ui.js"></script>
-  <script src="js/main.js"></script>
+  <script src="js/config.js?v=2"></script>
+  <script src="js/game.js?v=2"></script>
+  <script src="js/audio.js?v=2"></script>
+  <script src="js/chaos.js?v=2"></script>
+  <script src="js/players.js?v=2"></script>
+  <script src="js/board.js?v=2"></script>
+  <script src="js/reactions.js?v=2"></script>
+  <script src="js/chat.js?v=2"></script>
+  <script src="js/multiplayer.js?v=2"></script>
+  <script src="js/ui.js?v=2"></script>
+  <script src="js/main.js?v=2"></script>
 </body>
 </html>
