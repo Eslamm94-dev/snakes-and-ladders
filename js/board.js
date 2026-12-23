@@ -21,6 +21,7 @@
     return { x: col * 100 + 50, y: (9 - row) * 100 + 50 };
   }
 
+  const PORTAL_COLORS = ['#ff006e', '#0096c7', '#7b2cbf'];
   const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   /* Runs fn(0..1). Jumps straight to the end in a hidden tab so the game never stalls. */
@@ -99,8 +100,12 @@
       this.root = svg('svg', { viewBox: '-6 -6 1012 1102', class: 'board', role: 'img', 'aria-label': 'Snakes and ladders board, squares 1 to 100' }, host);
       this.host = host;
       this.drawTiles();
+      this.under = svg('g', { class: 'chaos' }, this.root);
+      this.drawSpecialSquares();
       this.drawLadders();
       this.drawSnakes();
+      this.badges = svg('g', { class: 'chaos' }, this.root);
+      this.drawBadges();
       this.root.appendChild(this.numbers);
       this.halo = svg('ellipse', { class: 'halo', rx: 46, ry: 20, visibility: 'hidden' }, this.root);
       this.tokenLayer = svg('g', {}, this.root);
@@ -129,42 +134,98 @@
       svg('text', { x: 985, y: 1061, 'text-anchor': 'end', class: 'start-label' }, this.root).textContent = 'Start here · roll to jump on';
     }
 
-    drawLadders() {
-      const g = svg('g', { class: 'ladders' }, this.root);
-      for (const from in SL.LADDERS) {
-        const a = cell(+from), b = cell(SL.LADDERS[from]);
-        const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy);
-        const nx = (-dy / len) * 22, ny = (dx / len) * 22;
-        const rails = `M${a.x + nx} ${a.y + ny} L${b.x + nx} ${b.y + ny} M${a.x - nx} ${a.y - ny} L${b.x - nx} ${b.y - ny}`;
-        let rungs = '';
-        const count = Math.max(3, Math.round(len / 40));
-        for (let i = 1; i < count; i++) {
-          const x = a.x + (dx * i) / count, y = a.y + (dy * i) / count;
-          rungs += `M${x + nx} ${y + ny} L${x - nx} ${y - ny}`;
-        }
-        for (const [d, color, width] of [[rails + rungs, INK, 17], [rungs, '#ffbe55', 8], [rails, '#d98324', 9]]) {
-          svg('path', { d, stroke: color, 'stroke-width': width, 'stroke-linecap': 'round', fill: 'none' }, g);
-        }
+    drawSpecialSquares() {
+      const tint = (n, color) => {
+        const c = cell(n);
+        svg('rect', { x: c.x - 48.5, y: c.y - 48.5, width: 97, height: 97, rx: 12, fill: color }, this.under);
+        svg('rect', { class: 'glow', x: c.x - 43, y: c.y - 43, width: 86, height: 86, rx: 10, fill: 'none', stroke: '#fff', 'stroke-width': 6 }, this.under);
+      };
+      for (const n in SL.TILES) tint(+n, SL.TILE_INFO[SL.TILES[n]].color);
+      Object.entries(SL.PORTALS).forEach(([from, to], i) => {
+        const color = PORTAL_COLORS[i % PORTAL_COLORS.length];
+        const a = cell(+from), b = cell(to);
+        tint(+from, color);
+        tint(to, '#fff');
+        /* a dotted arc shows which two squares are twins */
+        const bend = (i % 2 ? -1 : 1) * 90;
+        const len = Math.hypot(b.x - a.x, b.y - a.y);
+        const mx = (a.x + b.x) / 2 - ((b.y - a.y) / len) * bend, my = (a.y + b.y) / 2 + ((b.x - a.x) / len) * bend;
+        const d = `M${a.x} ${a.y} Q${mx} ${my} ${b.x} ${b.y}`;
+        svg('path', { d, fill: 'none', stroke: '#fff', 'stroke-width': 13, 'stroke-linecap': 'round', opacity: 0.8 }, this.under);
+        svg('path', { class: 'link', d, fill: 'none', stroke: color, 'stroke-width': 8, 'stroke-linecap': 'round', 'stroke-dasharray': '2 22' }, this.under);
+      });
+    }
+
+    drawBadges() {
+      const badge = (n, icon, color, code, square) => {
+        const c = cell(n);
+        const g = svg('g', { class: 'badge', transform: `translate(${c.x + 7} ${c.y + 11})` }, this.badges);
+        const inner = svg('g', {}, g);
+        svg('circle', { r: 31, fill: color, stroke: '#fff', 'stroke-width': 5 }, inner);
+        svg('text', { y: 13, 'text-anchor': 'middle', 'font-size': 36 }, inner).textContent = icon;
+        g.addEventListener('click', () => this.onTile && this.onTile(code, square));
+        return g;
+      };
+      for (const n in SL.TILES) {
+        const info = SL.TILE_INFO[SL.TILES[n]];
+        badge(+n, info.icon, info.color, SL.TILES[n], +n);
       }
+      Object.entries(SL.PORTALS).forEach(([from, to], i) => {
+        const color = PORTAL_COLORS[i % PORTAL_COLORS.length];
+        badge(+from, '🌀', color, 'portal', +from).classList.add('portal');
+        const c = cell(+from);
+        svg('text', { class: 'dest', x: c.x + 46, y: c.y - 22, 'text-anchor': 'end', fill: color }, this.badges).textContent = '→' + to;
+        const out = cell(to);
+        const ring = svg('g', { transform: `translate(${out.x} ${out.y + 6})` }, this.badges);
+        svg('circle', { class: 'link', r: 34, fill: 'none', stroke: color, 'stroke-width': 9, 'stroke-dasharray': '14 8' }, ring);
+      });
+    }
+
+    setChaos(on) {
+      for (const g of [this.under, this.badges]) g.style.display = on ? '' : 'none';
+    }
+
+    makeLadder(from, to, parent) {
+      const g = svg('g', { class: 'ladders' }, parent);
+      const a = cell(from), b = cell(to);
+      const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy);
+      const nx = (-dy / len) * 22, ny = (dx / len) * 22;
+      const rails = `M${a.x + nx} ${a.y + ny} L${b.x + nx} ${b.y + ny} M${a.x - nx} ${a.y - ny} L${b.x - nx} ${b.y - ny}`;
+      let rungs = '';
+      const count = Math.max(3, Math.round(len / 40));
+      for (let i = 1; i < count; i++) {
+        const x = a.x + (dx * i) / count, y = a.y + (dy * i) / count;
+        rungs += `M${x + nx} ${y + ny} L${x - nx} ${y - ny}`;
+      }
+      for (const [d, color, width] of [[rails + rungs, INK, 17], [rungs, '#ffbe55', 8], [rails, '#d98324', 9]]) {
+        svg('path', { d, stroke: color, 'stroke-width': width, 'stroke-linecap': 'round', fill: 'none' }, g);
+      }
+      return g;
+    }
+
+    drawLadders() {
+      for (const from in SL.LADDERS) this.makeLadder(+from, SL.LADDERS[from], this.root);
+    }
+
+    makeSnake(from, to, mood, i) {
+      const [skin, belly] = SKINS[mood];
+      const curve = snakeCurve(from, to, 2 + (i % 2), 34);
+      const { d, pts } = snakeBody(curve);
+      const g = svg('g', { class: `snake snake-${mood}` }, this.root);
+      svg('path', { d, fill: skin, stroke: INK, 'stroke-width': 5, 'stroke-linejoin': 'round' }, g);
+      for (let k = 6; k < 44; k += 5) svg('circle', { cx: pts[k].x, cy: pts[k].y, r: 10 * (1 - k / 48) + 2, fill: belly }, g);
+      const headAt = svg('g', { transform: `translate(${pts[0].x} ${pts[0].y})` }, g);
+      const head = svg('g', { class: 'head' }, headAt);
+      head.style.animationDelay = `${-i * 0.7}s`;
+      head.innerHTML = `<ellipse rx="37" ry="33" fill="${skin}" stroke="${INK}" stroke-width="5"/>${snakeFace(mood)}`;
+      return { g, curve, mood };
     }
 
     drawSnakes() {
-      let i = 0;
-      for (const from in SL.SNAKES) {
+      Object.keys(SL.SNAKES).forEach((from, i) => {
         const { to, mood } = SL.SNAKES[from];
-        const [skin, belly] = SKINS[mood];
-        const curve = snakeCurve(+from, to, 2 + (i % 2), 34);
-        const { d, pts } = snakeBody(curve);
-        const g = svg('g', { class: `snake snake-${mood}` }, this.root);
-        svg('path', { d, fill: skin, stroke: INK, 'stroke-width': 5, 'stroke-linejoin': 'round' }, g);
-        for (let k = 6; k < 44; k += 5) svg('circle', { cx: pts[k].x, cy: pts[k].y, r: 10 * (1 - k / 48) + 2, fill: belly }, g);
-        const headAt = svg('g', { transform: `translate(${pts[0].x} ${pts[0].y})` }, g);
-        const head = svg('g', { class: 'head' }, headAt);
-        head.style.animationDelay = `${-i * 0.7}s`;
-        head.innerHTML = `<ellipse rx="37" ry="33" fill="${skin}" stroke="${INK}" stroke-width="5"/>${snakeFace(mood)}`;
-        this.snakes.set(+from, { g, curve, mood });
-        i++;
-      }
+        this.snakes.set(+from, this.makeSnake(+from, to, mood, i));
+      });
     }
 
     /* Creates or refreshes one token per player. */
@@ -181,11 +242,13 @@
           const art = svg('g', { class: 'ch idle', 'data-face': 'happy' }, hop);
           art.innerHTML = SL.charBody(p.char);
           art.style.animationDelay = `${-Math.random() * 3}s`;
-          t = { g, hop, art, char: p.char, square: p.pos, x: 0, y: 0, scale: 1 };
+          const mark = svg('text', { class: 'mark', x: 28, y: -30, 'text-anchor': 'middle' }, g);
+          t = { g, hop, art, mark, char: p.char, square: p.pos, x: 0, y: 0, scale: 1 };
           this.tokens.set(p.id, t);
         }
         t.square = p.pos;
         t.g.classList.toggle('offline', !p.online);
+        t.mark.textContent = p.jail ? '⛓️' : p.skip ? '🍯' : p.golden ? '⭐' : p.shield ? '🛡️' : '';
       }
       this.layout();
       for (const p of players) this.restFace(p.id);
@@ -283,12 +346,12 @@
       setTimeout(() => this.host.classList.remove('shake'), 500);
     }
 
-    async hopTo(id, square, onStep) {
+    async hopTo(id, square, onStep, ms = SL.TIMING.step) {
       const t = this.tokens.get(id);
       const from = { x: t.x, y: t.y, scale: t.scale };
       const c = cell(square);
       this.tokenLayer.appendChild(t.g);
-      await tween(SL.TIMING.step, (k) => {
+      await tween(ms, (k) => {
         this.put(t, from.x + (c.x - from.x) * k, from.y + (c.y - from.y) * k, from.scale + (0.98 - from.scale) * k, Math.sin(k * Math.PI) * 42);
         this.placeHalo();
       });
@@ -300,7 +363,7 @@
       const t = this.tokens.get(id);
       const s = this.spot(id);
       const from = { x: t.x, y: t.y, scale: t.scale };
-      await tween(220, (k) => {
+      await tween(SL.TIMING.land, (k) => {
         const squash = Math.sin(k * Math.PI);
         this.put(t, from.x + (s.x - from.x) * k, from.y + (s.y - from.y) * k, from.scale + (s.scale - from.scale) * k, squash * 16);
       });
@@ -321,9 +384,8 @@
       await this.land(id);
     }
 
-    async slide(id, from, to) {
+    async slide(id, from, to, snake = this.snakes.get(from)) {
       const t = this.tokens.get(id);
-      const snake = this.snakes.get(from);
       this.root.appendChild(snake.g);
       this.root.appendChild(this.tokenLayer);
       this.root.appendChild(this.fxLayer);
@@ -344,6 +406,71 @@
       const b = cell(to);
       this.particles(b.x, b.y, ['#c9184a', '#ffbe55', '#fff']);
       await this.land(id);
+    }
+
+    /* Short forced moves (lucky, unlucky, everyone) hop square by square, either way. */
+    async walk(id, from, to, onStep) {
+      const dir = to > from ? 1 : -1;
+      const ms = Math.min(SL.TIMING.step, 700 / Math.abs(to - from));
+      for (let s = from + dir; s !== to + dir; s += dir) await this.hopTo(id, s, onStep, ms);
+      await this.land(id);
+    }
+
+    swirl(at, color) {
+      const g = svg('g', { transform: `translate(${at.x} ${at.y})` }, this.fxLayer);
+      const ring = svg('g', {}, g);
+      for (const [r, c, dash] of [[58, color, '30 18'], [40, '#fff', '18 14'], [22, color, '10 9']]) {
+        svg('circle', { r, fill: 'none', stroke: c, 'stroke-width': 10, 'stroke-linecap': 'round', 'stroke-dasharray': dash }, ring);
+      }
+      tween(SL.TIMING.portal, (k) => {
+        ring.setAttribute('transform', `rotate(${k * 720}) scale(${Math.sin(k * Math.PI) * 1.25})`);
+      }).then(() => g.remove());
+    }
+
+    /* Spin into one portal, pop out of the other. */
+    async portal(id, from, to) {
+      const t = this.tokens.get(id);
+      const a = cell(from), b = cell(to);
+      this.tokenLayer.appendChild(t.g);
+      this.swirl(a, '#7b2cbf');
+      await tween(SL.TIMING.portal * 0.45, (k) => this.put(t, a.x, a.y, Math.max(0.02, 0.98 * (1 - k)), 0, k * 720));
+      this.particles(a.x, a.y, ['#7b2cbf', '#ff006e', '#fff'], 16);
+      this.swirl(b, '#00b4d8');
+      await tween(SL.TIMING.portal * 0.45, (k) => {
+        this.put(t, b.x, b.y, Math.max(0.02, 0.98 * k), 0, (1 - k) * -720);
+        this.placeHalo();
+      });
+      t.square = to;
+      this.particles(b.x, b.y, ['#00b4d8', '#ffd21f', '#fff'], 18);
+      await this.land(id);
+    }
+
+    /* Both players fly past each other. */
+    async warp(moves) {
+      const flights = moves.map((m, i) => ({ t: this.tokens.get(m.id), a: cell(m.from), b: cell(m.to), to: m.to, side: i ? -1 : 1 })).filter((f) => f.t);
+      await tween(SL.TIMING.warp, (k) => {
+        for (const f of flights) {
+          const e = k * k * (3 - 2 * k);
+          this.put(f.t, f.a.x + (f.b.x - f.a.x) * e, f.a.y + (f.b.y - f.a.y) * e, 0.98, Math.sin(k * Math.PI) * 130 * f.side, k * 360 * f.side);
+        }
+        this.placeHalo();
+      });
+      flights.forEach((f) => { f.t.square = f.to; this.particles(f.b.x, f.b.y, ['#ff4d8d', '#fff'], 10); });
+      this.layout();
+    }
+
+    /* A temporary snake or ladder appears, is used once and fades away. */
+    async surprise(id, from, to, kind) {
+      const temp = kind === 'surprise-snake' ? this.makeSnake(from, to, from % 2 ? 'angry' : 'mischievous', from) : { g: this.makeLadder(from, to, this.root) };
+      temp.g.classList.add('temp');
+      this.root.appendChild(this.tokenLayer);
+      this.root.appendChild(this.fxLayer);
+      this.particles(cell(from).x, cell(from).y, ['#fff', '#ffd21f'], 14);
+      await tween(350, (k) => temp.g.setAttribute('opacity', k));
+      if (kind === 'surprise-snake') await this.slide(id, from, to, temp);
+      else await this.climb(id, from, to);
+      await tween(350, (k) => temp.g.setAttribute('opacity', 1 - k));
+      temp.g.remove();
     }
   }
 

@@ -234,6 +234,7 @@
     const alive = () => mine === epoch;
     const p = view && view.players.find((x) => x.id === ev.playerId);
     if (!p || !board.tokens.has(p.id)) return;
+    if (ev.type === 'pick') return playPick(ev, mine);
     const quick = document.hidden || queue.length > 2;
     const color = SL.character(p.char).color;
     const you = p.id === session.myId;
@@ -241,6 +242,7 @@
     controls();
     $('turn-text').textContent = you ? 'Rolling…' : `${p.name} is rolling…`;
     board.setActive(p.id);
+    $('die').classList.toggle('golden', !!ev.golden);
     audio.play('dice');
     await ui.rollDie(ev.die, quick);
     if (!alive()) return;
@@ -255,16 +257,22 @@
       board.face(p.id, 'sad', 1500);
     }
 
+    if (ev.jail === 'stuck') {
+      board.face(p.id, 'sad', 2200);
+      audio.play('jail');
+      ui.toast(`${p.name} is still in jail. A 6 opens the door.`, color);
+    } else if (ev.jail) {
+      audio.play('good');
+      ui.toast(ev.jail === 'six' ? `${p.name} rolled a 6 and broke out of jail!` : `${p.name} served the time. Free!`, color);
+    }
+
     if (ev.overshoot) {
       board.face(p.id, 'sad', 2200);
       board.say(p.id, SL.randomLine(p.char, 'lose'));
       audio.play('fail');
       ui.toast(`${name} needed exactly ${100 - ev.from}. Turn lost!`, color);
       if (!quick) await new Promise((r) => setTimeout(r, 700));
-      return;
-    }
-
-    if (!quick) {
+    } else if (!quick && ev.path.length) {
       for (const square of ev.path) {
         await board.hopTo(p.id, square, () => audio.play('step'));
         if (!alive()) return;
@@ -272,32 +280,10 @@
       board.tokens.get(p.id).square = ev.landed;
       await board.land(p.id);
       if (!alive()) return;
-
-      if (ev.special && ev.special.type === 'ladder') {
-        board.face(p.id, 'joy', 2600);
-        board.say(p.id, SL.randomLine(p.char, 'ladder'));
-        audio.play('ladder');
-        ui.toast(`${name} found a ladder! ${ev.special.from} → ${ev.special.to}`, '#0a8f4c');
-        await board.climb(p.id, ev.special.from, ev.special.to);
-      } else if (ev.special) {
-        const mood = SL.SNAKES[ev.special.from].mood;
-        const jokes = {
-          sleepy: 'The sleepy snake woke up hungry.',
-          laughing: 'The laughing snake cannot stop giggling.',
-          scared: 'The scared snake screamed louder than you.',
-          mischievous: 'The sneaky snake planned this all week.',
-          angry: 'The angry snake was NOT in the mood.'
-        };
-        board.face(p.id, 'scared', 3200);
-        board.say(p.id, SL.randomLine(p.char, 'snake'));
-        audio.play('snake-' + mood);
-        ui.toast(`${jokes[mood]} ${ev.special.from} → ${ev.special.to}`, '#c9184a', 3000);
-        await board.slide(p.id, ev.special.from, ev.special.to);
-        board.face(p.id, 'sad', 1800);
-      }
-      if (!alive()) return;
     }
-    board.tokens.get(p.id).square = ev.to;
+
+    await playSteps(ev, quick, mine);
+    if (!alive()) return;
     board.layout();
 
     if (ev.overtaken.length) {
@@ -309,6 +295,7 @@
     } else if (ev.to >= 90 && ev.from < 90 && !ev.win) {
       board.say(p.id, SL.randomLine(p.char, 'near'));
     }
+    afterTurn(ev, p);
     if (ev.win) {
       board.face(p.id, 'win');
       board.say(p.id, SL.randomLine(p.char, 'win'));
@@ -317,12 +304,124 @@
     }
   }
 
+  /* Who plays next is sometimes not obvious in chaos mode, so say it. */
+  function afterTurn(ev, p) {
+    const nameOf = (id) => (view.players.find((x) => x.id === id) || p).name;
+    if (ev.again) ui.toast(`${p.name} rolls again! 🎲`, SL.character(p.char).color);
+    for (const id of ev.skipped) ui.toast(`${nameOf(id)} misses this turn.`, '#4a5058');
+  }
+
+  const SNAKE_JOKES = {
+    sleepy: 'The sleepy snake woke up hungry.',
+    laughing: 'The laughing snake cannot stop giggling.',
+    scared: 'The scared snake screamed louder than you.',
+    mischievous: 'The sneaky snake planned this all week.',
+    angry: 'The angry snake was NOT in the mood.'
+  };
+
+  /* Ladders, snakes, tiles and events, in the order the host decided. */
+  async function playSteps(ev, quick, mine) {
+    const alive = () => mine === epoch;
+    const find = (id) => view.players.find((x) => x.id === id);
+    for (const step of ev.steps) {
+      const p = find(step.id);
+      if (!p || !board.tokens.has(p.id)) continue;
+      const color = SL.character(p.char).color;
+      const name = p.id === session.myId ? 'You' : p.name;
+      const settle = () => step.moves.forEach((m) => { const t = board.tokens.get(m.id); if (t) t.square = m.to; });
+      const m = step.moves[0];
+
+      if (step.kind === 'ladder') {
+        if (quick) { settle(); continue; }
+        board.face(p.id, 'joy', 2600);
+        board.say(p.id, SL.randomLine(p.char, 'ladder'));
+        audio.play('ladder');
+        ui.toast(`${name} found a ladder! ${m.from} → ${m.to}`, '#0a8f4c');
+        await board.climb(p.id, m.from, m.to);
+      } else if (step.kind === 'snake') {
+        if (quick) { settle(); continue; }
+        const mood = SL.SNAKES[m.from].mood;
+        board.face(p.id, 'scared', 3200);
+        board.say(p.id, SL.randomLine(p.char, 'snake'));
+        audio.play('snake-' + mood);
+        ui.toast(`${SNAKE_JOKES[mood]} ${m.from} → ${m.to}`, '#c9184a', 3000);
+        await board.slide(p.id, m.from, m.to);
+        board.face(p.id, 'sad', 1800);
+      } else if (step.kind === 'portal') {
+        if (quick) { settle(); continue; }
+        audio.play('portal');
+        ui.toast(`Teleport! ${m.from} → ${m.to}`, '#7b2cbf');
+        board.face(p.id, m.to > m.from ? 'joy' : 'scared', 1800);
+        await board.portal(p.id, m.from, m.to);
+      } else {
+        const target = step.target && find(step.target);
+        const text = SL.chaosText(step, ev.turnNo, { who: p.name, target: target && target.name });
+        if (!text) continue;
+        SL.chat.add({ system: true, text: `${text.icon} ${text.title} ${text.text}` });
+        if (quick) { settle(); continue; }
+        audio.play(text.sound);
+        if (step.kind === 'shield') board.face(p.id, 'joy', 1400);
+        await ui.announce(text, text.short ? SL.TIMING.shield : SL.TIMING.announce);
+        if (!alive()) return;
+        if (!m) continue;
+        const how = m.how;
+        if (how === 'hop') {
+          for (const move of step.moves) {
+            board.face(move.id, move.to > move.from ? 'joy' : 'sad', 1500);
+            await board.walk(move.id, move.from, move.to, () => audio.play('step'));
+            if (!alive()) return;
+          }
+        } else if (how === 'warp') {
+          await board.warp(step.moves);
+        } else if (how === 'portal') {
+          audio.play('portal');
+          await board.portal(m.id, m.from, m.to);
+        } else {
+          const bad = how === 'surprise-snake';
+          audio.play(bad ? 'snake-angry' : 'ladder');
+          board.face(m.id, bad ? 'scared' : 'joy', 3000);
+          await board.surprise(m.id, m.from, m.to, how);
+        }
+      }
+      if (!alive()) return;
+      settle();
+    }
+  }
+
+  /* The player who drew "Freeze" chooses a victim; the dice wait. */
+  async function playPick(ev, mine) {
+    await playSteps(ev, document.hidden || queue.length > 2, mine);
+    const p = view.players.find((x) => x.id === ev.playerId);
+    if (p && mine === epoch) afterTurn(ev, p);
+  }
+
+  function pickPanel() {
+    const panel = $('pick');
+    const show = view.phase === 'playing' && !!view.pick && view.pick.by === session.myId && !pumping && !queue.length;
+    panel.hidden = !show;
+    if (!show) { panel.dataset.turn = ''; return; }
+    if (panel.dataset.turn === String(view.turnNo)) return;
+    panel.dataset.turn = String(view.turnNo);
+    const list = $('pick-list');
+    list.replaceChildren();
+    for (const o of view.players) {
+      if (o.id === session.myId) continue;
+      const b = ui.el('button', 'btn small', o.name);
+      b.type = 'button';
+      b.addEventListener('click', () => { panel.hidden = true; session.pick(o.id); });
+      list.appendChild(b);
+    }
+  }
+
   function applyState(state) {
     const before = view;
     view = state;
     const me = session.myId;
     if (!state.players.some((p) => p.id === me)) return;
+    board.setChaos(state.chaos);
     board.setPlayers(state.players);
+    $('chaos').checked = state.chaos;
+    $('chaos').disabled = !session.isHost;
 
     if (state.phase === 'lobby') {
       ui.hideVictory();
@@ -349,7 +448,7 @@
     controls();
   }
 
-  const canRoll = () => !!view && view.phase === 'playing' && view.turn === session.myId && !pumping && !queue.length && !pendingRoll && online;
+  const canRoll = () => !!view && view.phase === 'playing' && view.turn === session.myId && !view.pick && !pumping && !queue.length && !pendingRoll && online;
 
   function controls() {
     if (!view || !session) return;
@@ -357,10 +456,19 @@
     $('btn-roll').disabled = !enabled;
     $('die').disabled = !enabled;
     $('controls').classList.toggle('my-turn', enabled);
+    pickPanel();
     if (view.phase !== 'playing' || pumping) return;
     const p = view.players.find((x) => x.id === view.turn);
     if (!p) return;
-    $('turn-text').textContent = view.turn === session.myId ? 'Your turn. Roll the dice!' : !p.online ? `Waiting for ${p.name} to reconnect…` : `${p.name}’s turn`;
+    const mineNow = view.turn === session.myId;
+    $('die').classList.toggle('golden', !!p.golden);
+    let text = mineNow ? 'Your turn. Roll the dice!' : !p.online ? `Waiting for ${p.name} to reconnect…` : `${p.name}’s turn`;
+    if (view.pick) text = mineNow ? 'Choose who to freeze.' : `${p.name} is choosing who to freeze…`;
+    else if (p.jail && p.online) text = mineNow ? 'You’re in jail. Roll a 6!' : `${p.name} is in jail`;
+    else if (p.golden && p.online) text = mineNow ? 'Golden die! Roll again.' : `${p.name} has a golden die`;
+    else if (view.again && p.online) text = mineNow ? 'Roll again!' : `${p.name} rolls again`;
+    if (view.reverseLeft) text += ' (order reversed)';
+    $('turn-text').textContent = text;
   }
 
   function roll() {
@@ -414,6 +522,17 @@
 
   function init() {
     board = new SL.Board($('board'));
+    /* Tap a special square to learn what it does. */
+    board.onTile = (code, square) => {
+      const info = SL.TILE_INFO[code];
+      const to = code === 'portal' ? ` To square ${SL.PORTALS[square]}.` : '';
+      ui.toast(`${info.icon} ${info.name} (${square}): ${info.help}${to}`, info.color, 3500);
+    };
+    for (const code in SL.TILE_INFO) {
+      const info = SL.TILE_INFO[code];
+      $('help-tiles').appendChild(ui.el('li', '', `${info.icon} ${info.name}: ${info.help}`));
+    }
+    $('chaos').addEventListener('change', () => { if (session && session.isHost) session.setChaos($('chaos').checked); });
     ui.buildDie();
     ui.initDialogs();
     SL.reactions.init($('fx'));

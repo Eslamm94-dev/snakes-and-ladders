@@ -104,10 +104,26 @@
       c.innerHTML = SL.avatar(p.char, p.pos >= 90 ? 'nervous' : 'happy', p.id === state.turn ? 'idle' : '');
       const t = el('div');
       t.appendChild(el('b', '', p.id === myId ? 'You' : p.name));
-      t.appendChild(el('small', '', !p.online ? 'offline' : p.pos === 0 ? 'at start' : 'on ' + p.pos));
+      t.appendChild(el('small', '', !p.online ? 'offline' : (p.pos === 0 ? 'at start' : 'on ' + p.pos) + (p.jail ? ' ⛓️' : p.skip ? ' 🍯' : p.golden ? ' ⭐' : p.shield ? ' 🛡️' : '')));
       c.appendChild(t);
       box.appendChild(c);
     }
+  }
+
+  /* The big centre-screen announcement. Never blocks taps. */
+  let announceTimer = 0;
+  function announce({ icon, title, text, color, tag }, ms) {
+    const box = $('announce');
+    box.style.setProperty('--c', color);
+    box.replaceChildren();
+    if (tag) box.appendChild(el('small', '', tag));
+    box.append(el('i', '', icon), el('b', '', title), el('p', '', text));
+    box.hidden = true;
+    void box.offsetWidth;
+    box.hidden = false;
+    clearTimeout(announceTimer);
+    announceTimer = setTimeout(() => { box.hidden = true; }, ms + 500);
+    return new Promise((r) => setTimeout(r, ms));
   }
 
   /* 3D die. */
@@ -225,5 +241,5 @@
     }
   }
 
-  SL.ui = { $, el, screen, toast, status, picker, lobby, hud, buildDie, rollDie, victory, hideVictory, fatal, hideFatal, initDialogs };
+  SL.ui = { $, el, announce, screen, toast, status, picker, lobby, hud, buildDie, rollDie, victory, hideVictory, fatal, hideFatal, initDialogs };
 })();

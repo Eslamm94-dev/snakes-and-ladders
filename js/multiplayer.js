@@ -7,7 +7,7 @@
   const SL = window.SL;
   const R = SL.rules;
   const PREFIX = 'snlparty-v1-';
-  const PROTOCOL = 1;
+  const PROTOCOL = 2;
   const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
   const CODE_LENGTH = 5;
 
@@ -16,6 +16,7 @@
   const LOBBY_HOLD_MS = 30000;
   const GAME_HOLD_MS = 90000;
   const SKIP_OFFLINE_MS = 12000;
+  const PICK_MS = 15000;
   const RETRY_DELAYS = [500, 1500, 3000, 4000, 5000, 6000, 6000];
 
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -246,6 +247,17 @@
       const hold = this.state.phase === 'lobby' ? LOBBY_HOLD_MS : GAME_HOLD_MS;
       for (const [id, since] of this.offlineSince) if (now - since > hold) this.remove(id);
 
+      if (this.state.phase === 'playing' && this.state.pick && now > this.lockUntil) {
+        /* Nobody chose in time (or the chooser dropped): pick a victim at random. */
+        const by = R.getPlayer(this.state, this.state.pick.by);
+        if (now - this.turnSince > (by && by.online ? PICK_MS : 4000)) {
+          const others = this.state.players.filter((o) => o.id !== by.id);
+          const ev = R.pick(this.state, by.id, others[randomInt(others.length)].id);
+          if (ev) this.playOut(ev, now);
+        }
+        return;
+      }
+
       if (this.state.phase === 'playing' && now > this.lockUntil) {
         const p = R.getPlayer(this.state, this.state.turn);
         if (p && !p.online && now - Math.max(this.offlineSince.get(p.id) || now, this.turnSince) > SKIP_OFFLINE_MS) {
@@ -278,17 +290,18 @@
           this.publish();
           break;
         case 'roll': {
-          const ev = msg.turn === s.turnNo && now >= this.lockUntil && R.move(s, id, randomInt(6) + 1);
-          if (!ev) {
-            if (id === this.myId) this.emit('nack');
-            else safeSend(this.links.get(id) && this.links.get(id).conn, { t: 'nack' });
-            return;
-          }
-          this.lockUntil = now + R.moveDuration(ev) - 250;
-          this.turnSince = this.lockUntil;
+          const rng = () => randomInt(0x40000000) / 0x40000000;
+          const die = R.dieFor(s, id, rng);
+          const ev = msg.turn === s.turnNo && now >= this.lockUntil && R.move(s, id, die, { rng, settings: SL.CONFIG.CHAOS });
+          if (!ev) return this.nack(id);
           this.moves++;
-          this.broadcast({ t: 'move', ev, state: copy(s) });
-          this.emit('move', copy(ev), copy(s));
+          this.playOut(ev, now);
+          break;
+        }
+        case 'pick': {
+          const ev = msg.turn === s.turnNo && R.pick(s, id, msg.target);
+          if (!ev) return this.nack(id);
+          this.playOut(ev, Math.max(now, this.lockUntil));
           break;
         }
         case 'chat': {
@@ -330,9 +343,27 @@
       }
     }
 
+    nack(id) {
+      if (id === this.myId) return this.emit('nack');
+      const link = this.links.get(id);
+      if (link) safeSend(link.conn, { t: 'nack' });
+    }
+
+    /* Sends a finished move to every screen and holds new rolls while it is being animated. */
+    playOut(ev, startAt) {
+      this.lockUntil = startAt + R.moveDuration(ev) - 250;
+      this.turnSince = this.lockUntil;
+      this.broadcast({ t: 'move', ev, state: copy(this.state) });
+      this.emit('move', copy(ev), copy(this.state));
+    }
+
+    /* Only the host's own lobby switch calls this; there is no message for it. */
+    setChaos(on) { if (R.setChaos(this.state, on)) this.publish(); }
+
     ready(ready) { this.act(this.myId, { t: 'ready', ready }); }
     setChar(char) { this.act(this.myId, { t: 'char', char }); }
     roll() { this.act(this.myId, { t: 'roll', turn: this.state.turnNo }); }
+    pick(target) { this.act(this.myId, { t: 'pick', target, turn: this.state.turnNo }); }
     chat(text) { this.act(this.myId, { t: 'chat', text }); }
     react(kind, i) { this.act(this.myId, { t: 'react', kind, i }); }
 
@@ -376,17 +407,33 @@
     const players = [];
     for (const p of s.players) {
       if (!p || !/^p\d{1,6}$/.test(p.id) || !SL.CHAR_IDS.includes(p.char) || !isInt(p.pos, 0, 100)) return null;
-      players.push({ id: p.id, name: SL.cleanText(p.name, SL.NAME_MAX) || 'Player', char: p.char, pos: p.pos, ready: !!p.ready, online: !!p.online, host: !!p.host });
+      players.push({ id: p.id, name: SL.cleanText(p.name, SL.NAME_MAX) || 'Player', char: p.char, pos: p.pos, ready: !!p.ready, online: !!p.online, host: !!p.host,
+        shield: !!p.shield, golden: !!p.golden, skip: p.skip ? 1 : 0, jail: isInt(p.jail, 0, 3) ? p.jail : 0 });
     }
     const ref = (id) => (players.some((p) => p.id === id) ? id : null);
-    return { phase: s.phase, players, turn: ref(s.turn), turnNo: s.turnNo | 0, winner: ref(s.winner), round: s.round | 0 };
+    const pick = s.pick && ref(s.pick.by) ? { by: s.pick.by } : null;
+    return { phase: s.phase, players, turn: ref(s.turn), turnNo: s.turnNo | 0, winner: ref(s.winner), round: s.round | 0,
+      chaos: !!s.chaos, pick, again: !!s.again, reverseLeft: isInt(s.reverseLeft, 0, SL.MAX_PLAYERS) ? s.reverseLeft : 0 };
+  }
+
+  const isId = (id) => typeof id === 'string' && /^p\d{1,6}$/.test(id);
+  const HOWS = ['ladder', 'snake', 'hop', 'portal', 'warp', 'surprise-snake', 'surprise-ladder'];
+  const KINDS = ['ladder', 'snake', 'tile', 'event', 'picked', 'shield', 'portal'];
+  const CODES = ['ladder', 'snake', 'portal', 'swap', 'freeze', ...Object.values(SL.TILES), ...SL.EVENTS];
+
+  function validStep(s) {
+    return !!s && KINDS.includes(s.kind) && CODES.includes(s.code) && isId(s.id) && (s.target === undefined || isId(s.target)) &&
+      Array.isArray(s.moves) && s.moves.length <= SL.MAX_PLAYERS &&
+      s.moves.every((m) => m && isId(m.id) && isInt(m.from, 0, 100) && isInt(m.to, 0, 100) && HOWS.includes(m.how) &&
+        (m.how !== 'ladder' || SL.LADDERS[m.from] === m.to) && (m.how !== 'snake' || (!!SL.SNAKES[m.from] && SL.SNAKES[m.from].to === m.to)));
   }
 
   function validMove(e) {
-    return !!e && /^p\d{1,6}$/.test(e.playerId) && isInt(e.die, 1, 6) && isInt(e.from, 0, 100) && isInt(e.to, 0, 100) && isInt(e.landed, 0, 100) &&
-      Array.isArray(e.path) && e.path.length <= 6 && e.path.every((n) => isInt(n, 1, 100)) && Array.isArray(e.overtaken) &&
-      (e.special === null || (e.special.type === 'ladder' && SL.LADDERS[e.special.from] === e.special.to) ||
-        (e.special.type === 'snake' && !!SL.SNAKES[e.special.from] && SL.SNAKES[e.special.from].to === e.special.to));
+    if (!e || !isId(e.playerId) || !Array.isArray(e.steps) || e.steps.length > 24 || !e.steps.every(validStep) ||
+      !Array.isArray(e.skipped) || !e.skipped.every(isId)) return false;
+    if (e.type === 'pick') return true;
+    return e.type === 'move' && isInt(e.die, 1, 6) && isInt(e.from, 0, 100) && isInt(e.to, 0, 100) && isInt(e.landed, 0, 100) &&
+      Array.isArray(e.path) && e.path.length <= 6 && e.path.every((n) => isInt(n, 1, 100)) && Array.isArray(e.overtaken);
   }
 
   function cleanChat(c) {
@@ -558,6 +605,7 @@
     ready(ready) { this.send({ t: 'ready', ready }); }
     setChar(char) { this.profile.char = char; this.send({ t: 'char', char }); }
     roll() { this.send({ t: 'roll', turn: this.state.turnNo }); }
+    pick(target) { this.send({ t: 'pick', target, turn: this.state.turnNo }); }
     chat(text) { this.send({ t: 'chat', text }); }
     react(kind, i) { this.send({ t: 'react', kind, i }); }
     again() { this.send({ t: 'again' }); }

@@ -30,5 +30,15 @@ SL.CONFIG = {
   USE_PEERJS_PUBLIC_TURN: true,
 
   /* Set to true to force all traffic through TURN (only useful to test your TURN setup). */
-  FORCE_RELAY: false
+  FORCE_RELAY: false,
+
+  /*
+   * Chaos mode (random events, special tiles, traps, teleporters).
+   * The host's settings are the ones that count. Each weight is relative; 0 turns an event off.
+   */
+  CHAOS: {
+    EVENT_CHANCE: 0.18,   // chance of a random event after an ordinary move (0 to 1)
+    EVENT_COOLDOWN: 3,    // moves that must pass between two random events
+    WEIGHTS: { lucky: 14, badluck: 12, double: 12, swap: 8, everyone: 9, snake: 10, ladder: 10, reverseorder: 7, freeze: 9, golden: 9 }
+  }
 };
